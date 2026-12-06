@@ -392,7 +392,7 @@ class TestServerConfiguration:
     def test_mcp_server_name(self):
         """Test that MCP server is created with correct name."""
         with patch("ardour_mcp.server.ArdourOSCBridge"):
-            with patch("ardour_mcp.server.Server") as mock_server_class:
+            with patch("ardour_mcp.server.FastMCP") as mock_server_class:
                 mock_server_instance = Mock()
                 mock_server_class.return_value = mock_server_instance
 
