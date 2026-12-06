@@ -104,11 +104,13 @@ class ArdourOSCBridge:
                 # Start OSC server for receiving feedback
                 self._start_feedback_server()
 
-                # Test connection by sending /refresh command
-                self.send_command("/refresh")
-                logger.debug("Sent /refresh command to test connection")
-
+                # Mark connected first: send_command() drops messages while disconnected
                 self._connected = True
+
+                # Ask Ardour to (re)send its full state to us
+                self.send_command("/refresh")
+                logger.debug("Sent /refresh command to request initial state")
+
                 logger.info("Successfully connected to Ardour")
                 return True
 
