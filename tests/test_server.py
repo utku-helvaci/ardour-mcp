@@ -8,6 +8,7 @@ tool registration, and server lifecycle management.
 from unittest.mock import Mock, AsyncMock, MagicMock, patch, call
 import pytest
 
+from ardour_mcp import __version__
 from ardour_mcp.server import ArdourMCPServer
 from ardour_mcp.ardour_state import ArdourState
 from ardour_mcp.osc_bridge import ArdourOSCBridge
@@ -392,13 +393,13 @@ class TestServerConfiguration:
     def test_mcp_server_name(self):
         """Test that MCP server is created with correct name."""
         with patch("ardour_mcp.server.ArdourOSCBridge"):
-            with patch("ardour_mcp.server.FastMCP") as mock_server_class:
+            with patch("ardour_mcp.server.MCPServer") as mock_server_class:
                 mock_server_instance = Mock()
                 mock_server_class.return_value = mock_server_instance
 
                 server = ArdourMCPServer()
 
-                mock_server_class.assert_called_once_with("ardour-mcp")
+                mock_server_class.assert_called_once_with("ardour-mcp", version=__version__)
 
     def test_server_state_independent_from_tools(self):
         """Test that server state is properly isolated."""

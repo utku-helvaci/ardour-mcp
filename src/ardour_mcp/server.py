@@ -9,8 +9,9 @@ import asyncio
 import logging
 from typing import Any, Optional
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
+from ardour_mcp import __version__
 from ardour_mcp.ardour_state import ArdourState
 from ardour_mcp.osc_bridge import ArdourOSCBridge
 from ardour_mcp.tools.advanced_mixer import AdvancedMixerTools
@@ -48,7 +49,7 @@ class ArdourMCPServer:
         # Initialize core components
         self.osc_bridge = ArdourOSCBridge(host, port)
         self.state = ArdourState()
-        self.server = FastMCP("ardour-mcp")
+        self.server = MCPServer("ardour-mcp", version=__version__)
 
         # Initialize tool classes
         self.transport_tools = TransportTools(self.osc_bridge, self.state)
@@ -1207,7 +1208,7 @@ def main() -> None:
     )
 
     logger.info("Ardour MCP - Model Context Protocol server for Ardour DAW")
-    logger.info("Version: 0.0.1")
+    logger.info(f"Version: {__version__}")
 
     try:
         asyncio.run(serve())
