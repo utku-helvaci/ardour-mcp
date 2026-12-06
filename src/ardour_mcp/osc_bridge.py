@@ -37,7 +37,7 @@ class ArdourOSCBridge:
 
     def __init__(
         self,
-        ardour_host: str = "localhost",
+        ardour_host: str = "127.0.0.1",
         ardour_port: int = 3819,
         feedback_port: int = 3820,
     ) -> None:
@@ -45,7 +45,9 @@ class ArdourOSCBridge:
         Initialize the OSC bridge.
 
         Args:
-            ardour_host: Host address where Ardour is running
+            ardour_host: Host address where Ardour is running. Defaults to the
+                IPv4 loopback rather than "localhost": Ardour's OSC server listens
+                on IPv4 only, and "localhost" often resolves to ::1 first.
             ardour_port: Port where Ardour's OSC server listens
             feedback_port: Port for receiving feedback from Ardour
         """

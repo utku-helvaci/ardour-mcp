@@ -35,7 +35,7 @@ class ArdourMCPServer:
     communication with Ardour via OSC.
     """
 
-    def __init__(self, host: str = "localhost", port: int = 3819) -> None:
+    def __init__(self, host: str = "127.0.0.1", port: int = 3819) -> None:
         """
         Initialize the Ardour MCP server.
 

@@ -22,7 +22,7 @@ class TestArdourMCPServerInitialization:
         with patch("ardour_mcp.server.ArdourOSCBridge"):
             server = ArdourMCPServer()
 
-            assert server.host == "localhost"
+            assert server.host == "127.0.0.1"
             assert server.port == 3819
 
     def test_init_custom_host_port(self):
