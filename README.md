@@ -102,8 +102,11 @@ uv sync --all-extras
 4. Click **"Show Protocol Settings"**
 5. Configure:
    - **OSC Server Port**: `3819` (default)
-   - **Feedback**: Enable **all feedback options**
+   - **Port Mode**: **Manual (Specify Below)**
+   - **Reply Manual Port**: `3820` (ardour-mcp listens for Ardour's feedback there)
    - Click **OK**
+
+You don't need to change the feedback options: ardour-mcp tells Ardour which feedback it needs when it connects.
 
 ### Configure MCP Client
 

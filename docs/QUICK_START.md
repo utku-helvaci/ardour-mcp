@@ -44,16 +44,11 @@ uv run ardour-mcp --help
 5. Click **Show Protocol Settings** button
 6. Configure the following settings:
    - **OSC Server Port**: `3819` (default)
-   - **Feedback**: Enable **all feedback options**
-     - Send track/bus information
-     - Send plugin information
-     - Send metering information
-     - Send signal information
    - **Port Mode**: Select **Manual (Specify Below)**
-   - **Reply Manual Port**: `8000` (or any available port)
+   - **Reply Manual Port**: `3820` (ardour-mcp listens for Ardour's feedback on this port)
 7. Click **OK** to save
 
-**Important**: The feedback options allow ardour-mcp to receive real-time updates from Ardour about track states, meter levels, automation, and more.
+**Important**: The reply port must be `3820`, or ardour-mcp never receives track and session state. You don't need to change the feedback options: ardour-mcp tells Ardour which feedback it needs when it connects.
 
 ## Step 4: Configure Your MCP Client
 
