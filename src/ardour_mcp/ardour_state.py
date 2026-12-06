@@ -9,9 +9,20 @@ OSC communication.
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
+
+# Strip type codes in /strip/list replies -> TrackState.track_type
+_STRIP_LIST_TYPES = {
+    "AT": "audio",
+    "MT": "midi",
+    "B": "audio_bus",
+    "MB": "midi_bus",
+    "V": "vca",
+    "FB": "foldback",
+    "MA": "master",
+}
 
 
 @dataclass
@@ -32,7 +43,7 @@ class TrackState:
 
     strip_id: int
     name: str = ""
-    track_type: str = "audio"  # "audio" or "midi"
+    track_type: str = "audio"  # audio, midi, audio_bus, midi_bus, vca, foldback or master
     muted: bool = False
     soloed: bool = False
     rec_enabled: bool = False
@@ -67,6 +78,8 @@ class ArdourState:
         """Initialize empty state."""
         self._lock = threading.RLock()
         self._state = SessionState()
+        self._osc: Any = None
+        self._listed_strips: Set[int] = set()
         logger.info("Ardour state cache initialized")
 
     def register_feedback_handlers(self, osc_bridge: Any) -> None:
@@ -79,10 +92,15 @@ class ArdourState:
         Args:
             osc_bridge: ArdourOSCBridge instance to register handlers with
         """
-        # Transport feedback
+        self._osc = osc_bridge
+
+        # Transport feedback (query replies and live feedback)
         osc_bridge.register_feedback_handler("/transport_frame", self._on_transport_frame)
+        osc_bridge.register_feedback_handler("/position/samples", self._on_position_samples)
+        osc_bridge.register_feedback_handler("/transport_play", self._on_transport_play)
         osc_bridge.register_feedback_handler("/transport_speed", self._on_transport_speed)
         osc_bridge.register_feedback_handler("/record_enabled", self._on_record_enabled)
+        osc_bridge.register_feedback_handler("/rec_enable_toggle", self._on_record_enabled)
         osc_bridge.register_feedback_handler("/tempo", self._on_tempo)
         osc_bridge.register_feedback_handler("/time_signature", self._on_time_signature)
         osc_bridge.register_feedback_handler("/loop_toggle", self._on_loop_toggle)
@@ -100,7 +118,24 @@ class ArdourState:
         osc_bridge.register_feedback_handler("/strip/solo", self._on_strip_solo)
         osc_bridge.register_feedback_handler("/strip/recenable", self._on_strip_recenable)
 
+        # Track list: replies to /strip/list, and Ardour's notice that strips changed
+        osc_bridge.register_feedback_handler("/reply", self._on_reply)
+        osc_bridge.register_feedback_handler("/strip/list", self._on_strip_list_changed)
+
         logger.info("Registered OSC feedback handlers for state updates")
+
+    def request_full_state(self) -> None:
+        """
+        Ask Ardour for the state it only sends on request.
+
+        Sends /strip/list (strip names and types plus the sample rate; Ardour
+        also resends all strip feedback) and the transport queries. Call after
+        register_feedback_handlers() once the bridge is connected.
+        """
+        if self._osc is None:
+            return
+        for address in ("/strip/list", "/transport_frame", "/transport_speed", "/record_enabled"):
+            self._osc.send_command(address)
 
     # Feedback handler methods
     def _on_transport_frame(self, address: str, args: List[Any]) -> None:
@@ -193,6 +228,60 @@ class ArdourState:
         if len(args) >= 2:
             strip_id, rec_enabled = int(args[0]), bool(args[1])
             self.update_track(strip_id, rec_enabled=rec_enabled)
+
+    def _on_transport_play(self, address: str, args: List[Any]) -> None:
+        """Handle the transport play button state (1 while rolling)."""
+        if args:
+            self.update_transport(playing=bool(args[0]))
+
+    def _on_position_samples(self, address: str, args: List[Any]) -> None:
+        """Handle playhead position feedback, which Ardour sends as a string."""
+        if args:
+            try:
+                self.update_transport(frame=int(args[0]))
+            except (TypeError, ValueError):
+                logger.debug(f"Ignoring unparsable position: {args[0]!r}")
+
+    def _on_reply(self, address: str, args: List[Any]) -> None:
+        """
+        Handle /reply messages answering /strip/list.
+
+        Each strip arrives as [type, name, inputs, outputs, muted, soloed, ssid,
+        rec_enabled] (busses have no rec_enabled), and the list ends with
+        ["end_route_list", sample_rate, last_sample, has_monitor]. Replies to
+        other queries are ignored.
+        """
+        if not args:
+            return
+        if args[0] == "end_route_list":
+            with self._lock:
+                if len(args) >= 2:
+                    self._state.sample_rate = int(args[1])
+                # Forget strips that are gone (removed or renumbered)
+                for strip_id in set(self._state.tracks) - self._listed_strips:
+                    del self._state.tracks[strip_id]
+                self._listed_strips = set()
+            return
+        track_type = _STRIP_LIST_TYPES.get(args[0])
+        if track_type is None or len(args) < 7:
+            return
+        strip_id = int(args[6])
+        fields: Dict[str, Any] = {
+            "name": str(args[1]),
+            "track_type": track_type,
+            "muted": bool(args[4]),
+            "soloed": bool(args[5]),
+        }
+        if len(args) >= 8:
+            fields["rec_enabled"] = bool(args[7])
+        with self._lock:
+            self._listed_strips.add(strip_id)
+            self.update_track(strip_id, **fields)
+
+    def _on_strip_list_changed(self, address: str, args: List[Any]) -> None:
+        """Ardour sends /strip/list when strips are added, removed or reordered."""
+        if self._osc is not None:
+            self._osc.send_command("/strip/list")
 
     def update_transport(
         self,
@@ -291,4 +380,5 @@ class ArdourState:
         """
         with self._lock:
             self._state = SessionState()
+            self._listed_strips = set()
             logger.info("State cache cleared")

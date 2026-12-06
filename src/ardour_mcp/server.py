@@ -73,6 +73,11 @@ class ArdourMCPServer:
         """
         logger.info("Starting Ardour MCP Server...")
 
+        # Register state feedback handlers first: Ardour answers the connection's
+        # /set_surface right away with its full state
+        self.state.register_feedback_handlers(self.osc_bridge)
+        logger.info("State feedback handlers registered")
+
         # Connect to Ardour OSC
         try:
             await self.osc_bridge.connect()
@@ -81,9 +86,8 @@ class ArdourMCPServer:
             logger.error(f"Failed to connect to Ardour: {e}")
             raise
 
-        # Register state feedback handlers
-        self.state.register_feedback_handlers(self.osc_bridge)
-        logger.info("State feedback handlers registered")
+        # Ask for the track list and transport state, which Ardour sends only on request
+        self.state.request_full_state()
 
         # Register MCP tools
         self._register_tools()

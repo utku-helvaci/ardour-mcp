@@ -6,11 +6,17 @@ Tests bidirectional OSC communication with Ardour.
 
 import asyncio
 from typing import List
+from unittest.mock import patch
 
 import pytest
 from pythonosc import udp_client
 
-from ardour_mcp.osc_bridge import ArdourOSCBridge, OSCConnectionError
+from ardour_mcp.osc_bridge import (
+    SURFACE_FEEDBACK,
+    SURFACE_STRIP_TYPES,
+    ArdourOSCBridge,
+    OSCConnectionError,
+)
 
 
 @pytest.fixture
@@ -339,3 +345,26 @@ class TestOSCBridgeThreadSafety:
         # All checks should return True
         assert all(results)
         assert len(results) == 500  # 5 threads * 100 checks
+
+
+class TestSurfaceConfiguration:
+    """Test how the bridge asks Ardour to format its feedback."""
+
+    @pytest.mark.asyncio
+    async def test_connect_configures_surface(self):
+        """Test that connecting sends /set_surface with the expected format."""
+        bridge = ArdourOSCBridge(feedback_port=3824)
+        with patch.object(bridge, "send_command", return_value=True) as send:
+            await bridge.connect()
+        try:
+            send.assert_called_once_with(
+                "/set_surface", 0, SURFACE_STRIP_TYPES, SURFACE_FEEDBACK, 0
+            )
+        finally:
+            await bridge.disconnect()
+
+    def test_feedback_format_matches_handlers(self):
+        """Test the feedback bits the state handlers rely on."""
+        assert not SURFACE_FEEDBACK & 4  # strip id as first argument, not in the address
+        assert SURFACE_FEEDBACK & 16384  # "/reply": python-osc can't parse "#reply"
+        assert (SURFACE_FEEDBACK & 3) == 3  # strip button states and values

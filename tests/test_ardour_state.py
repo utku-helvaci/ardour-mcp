@@ -195,8 +195,8 @@ class TestFeedbackHandlers:
 
         state.register_feedback_handlers(mock_bridge)
 
-        # Verify all handlers are registered (15 total)
-        assert mock_bridge.register_feedback_handler.call_count == 15
+        # Verify all handlers are registered (20 total)
+        assert mock_bridge.register_feedback_handler.call_count == 20
 
         # Check some specific handlers
         calls = mock_bridge.register_feedback_handler.call_args_list
@@ -213,6 +213,11 @@ class TestFeedbackHandlers:
         assert "/dirty" in addresses
         assert "/strip/name" in addresses
         assert "/strip/gain" in addresses
+        assert "/reply" in addresses
+        assert "/strip/list" in addresses
+        assert "/position/samples" in addresses
+        assert "/transport_play" in addresses
+        assert "/rec_enable_toggle" in addresses
 
     def test_on_transport_frame(self):
         """Test transport frame feedback handler."""
@@ -619,3 +624,88 @@ class TestComplexScenarios:
         assert track.muted is False
         assert track.soloed is False
         assert track.rec_enabled is True
+
+
+class TestArdourFeedbackFormat:
+    """Test parsing of the messages Ardour actually sends (captured from Ardour 9.10)."""
+
+    def test_strip_list_reply_populates_tracks(self):
+        """Test that /strip/list replies create tracks with their type and state."""
+        state = ArdourState()
+        state._on_reply("/reply", ["MT", "AlterEgo", 0, 2, 0, 0, 1, 0])
+        state._on_reply("/reply", ["B", "Reverb", 2, 2, 1, 0, 2])  # busses: no rec_enabled
+        state._on_reply("/reply", ["MA", "Master", 2, 2, 0, 0, 3])  # as sent by Ardour 9.10
+        state._on_reply("/reply", ["end_route_list", 44100, 0, 0])
+
+        tracks = state.get_all_tracks()
+        assert sorted(tracks) == [1, 2, 3]
+        assert tracks[3].track_type == "master"
+        assert tracks[1].name == "AlterEgo"
+        assert tracks[1].track_type == "midi"
+        assert tracks[1].rec_enabled is False
+        assert tracks[2].name == "Reverb"
+        assert tracks[2].track_type == "audio_bus"
+        assert tracks[2].muted is True
+        assert state.get_session_info().sample_rate == 44100
+
+    def test_end_of_strip_list_drops_removed_strips(self):
+        """Test that strips missing from a new listing are forgotten."""
+        state = ArdourState()
+        state.update_track(1, name="Kept")
+        state.update_track(3, name="Deleted")
+        state._on_reply("/reply", ["AT", "Kept", 1, 2, 0, 0, 1, 0])
+        state._on_reply("/reply", ["end_route_list", 48000, 0, 0])
+        assert sorted(state.get_all_tracks()) == [1]
+
+    def test_empty_strip_list_clears_tracks(self):
+        """Test that a listing with no strips leaves no tracks."""
+        state = ArdourState()
+        state.update_track(1, name="Stale")
+        state._on_reply("/reply", ["end_route_list", 48000, 0, 0])
+        assert state.get_all_tracks() == {}
+
+    def test_replies_to_other_queries_are_ignored(self):
+        """Test that /reply messages for other queries don't create tracks."""
+        state = ArdourState()
+        state._on_reply("/reply", [1, 2, "Reverb", 0, 0.5, 1])  # e.g. a /strip/sends reply
+        state._on_reply("/reply", [])
+        assert state.get_all_tracks() == {}
+
+    def test_position_samples_is_parsed_from_string(self):
+        """Test playhead feedback, which Ardour sends as a string."""
+        state = ArdourState()
+        state._on_position_samples("/position/samples", ["416424"])
+        assert state.get_transport().frame == 416424
+        state._on_position_samples("/position/samples", ["not a number"])
+        assert state.get_transport().frame == 416424
+
+    def test_transport_play_and_record_arm_feedback(self):
+        """Test transport button feedback."""
+        state = ArdourState()
+        state._on_transport_play("/transport_play", [1.0])
+        assert state.get_transport().playing is True
+        state._on_transport_play("/transport_play", [0.0])
+        assert state.get_transport().playing is False
+        state._on_record_enabled("/rec_enable_toggle", [1.0])
+        assert state.get_transport().recording is True
+
+    def test_request_full_state_sends_queries(self):
+        """Test that the initial sync asks for the strip list and transport state."""
+        state = ArdourState()
+        bridge = Mock()
+        state.register_feedback_handlers(bridge)
+        state.request_full_state()
+        sent = [c.args[0] for c in bridge.send_command.call_args_list]
+        assert sent == ["/strip/list", "/transport_frame", "/transport_speed", "/record_enabled"]
+
+    def test_request_full_state_without_bridge_does_nothing(self):
+        """Test that requesting state before registering handlers is a no-op."""
+        ArdourState().request_full_state()
+
+    def test_strip_change_notice_requests_new_list(self):
+        """Test that Ardour's /strip/list notice triggers a fresh listing."""
+        state = ArdourState()
+        bridge = Mock()
+        state.register_feedback_handlers(bridge)
+        state._on_strip_list_changed("/strip/list", [])
+        bridge.send_command.assert_called_once_with("/strip/list")

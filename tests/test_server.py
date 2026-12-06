@@ -383,8 +383,9 @@ class TestServerLifecycleSequence:
 
             await server.start()
 
-            # Connect should happen before handlers
-            assert call_sequence.index("connect") < call_sequence.index("register_handlers")
+            # Handlers must be in place before connecting: Ardour answers the
+            # connection's /set_surface right away with its full state
+            assert call_sequence.index("register_handlers") < call_sequence.index("connect")
 
 
 class TestServerConfiguration:

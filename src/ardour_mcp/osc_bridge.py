@@ -14,6 +14,20 @@ from pythonosc import dispatcher, osc_server, udp_client
 
 logger = logging.getLogger(__name__)
 
+# How this server asks Ardour to talk to it (/set_surface on connect). This
+# overrides the user's default OSC feedback preferences for this surface only,
+# so the message formats the state handlers parse don't depend on them.
+#
+# Strip types: Ardour's default set (audio/MIDI tracks and busses, VCAs and
+# foldback busses). Master and monitor have their own /master/* messages.
+SURFACE_STRIP_TYPES = 159
+# Feedback: strip button states (1) and values (2), master section (16),
+# playhead position in samples (1024), and OSC 1.0 "/reply" instead of
+# "#reply" (16384), which python-osc can't parse. Deliberately not 4 ("SSID
+# as path extension"): handlers expect the strip id as the first argument
+# (/strip/name <ssid> <name>), not inside the address (/strip/name/<ssid>).
+SURFACE_FEEDBACK = 1 | 2 | 16 | 1024 | 16384
+
 
 class OSCConnectionError(Exception):
     """Raised when OSC connection fails."""
@@ -109,9 +123,11 @@ class ArdourOSCBridge:
                 # Mark connected first: send_command() drops messages while disconnected
                 self._connected = True
 
-                # Ask Ardour to (re)send its full state to us
-                self.send_command("/refresh")
-                logger.debug("Sent /refresh command to request initial state")
+                # Tell Ardour which strips and feedback format this surface wants
+                # (bank size 0 = all strips, gain mode 0 = dB). Ardour answers by
+                # resending its full strip and session state.
+                self.send_command("/set_surface", 0, SURFACE_STRIP_TYPES, SURFACE_FEEDBACK, 0)
+                logger.debug("Sent /set_surface to configure feedback")
 
                 logger.info("Successfully connected to Ardour")
                 return True
